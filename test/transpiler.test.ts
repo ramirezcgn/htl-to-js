@@ -1178,6 +1178,30 @@ describe('transpile — data-sly-use + data-sly-call _includes override', () => 
     );
   });
 
+  it('resolves a relative .html path with more than two segments', () => {
+    const src = [
+      '<sly data-sly-use.partial="deep/nested/partial.html"',
+      "     data-sly-call=\"${partial.default @ title='Test'}\">",
+      '</sly>',
+    ].join('\n');
+    const out = transpile(src, {
+      filename: path.join(fixturesDir, 'templates', 'test.html'),
+    });
+    expect(out).toContain("require('./deep/nested/partial.html')");
+  });
+
+  it('does not resolve a deep relative .html path that does not exist', () => {
+    const src = [
+      '<sly data-sly-use.partial="deep/nested/missing.html"',
+      "     data-sly-call=\"${partial.default @ title='Test'}\">",
+      '</sly>',
+    ].join('\n');
+    const out = transpile(src, {
+      filename: path.join(fixturesDir, 'templates', 'test.html'),
+    });
+    expect(out).not.toContain('missing.html');
+  });
+
   it('_includes["./header.html"] overrides the require() for static use+call', () => {
     const src = [
       '<sly data-sly-use.header="./header.html"',

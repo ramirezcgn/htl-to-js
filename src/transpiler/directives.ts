@@ -128,8 +128,6 @@ function resolveHtlPath(val: string, sourceDir: string): string | null {
     return resolveWithinJcrRoot(val, sourceDir);
   }
 
-  if (val.split('/').length > 2) return null;
-
   return resolveCandidatePath(val, sourceDir, 4);
 }
 

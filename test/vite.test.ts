@@ -246,9 +246,7 @@ describe('htlPlugin', () => {
       const server = makeServer();
 
       plugin.configureServer(server);
-      server.fireChange(
-        path.join(tmpDir, 'apps', 'mysite', 'card', 'card.js')
-      );
+      server.fireChange(path.join(tmpDir, 'apps', 'mysite', 'card', 'card.js'));
 
       expect(server.wsMessages).toEqual([]);
     });

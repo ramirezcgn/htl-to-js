@@ -67,8 +67,12 @@ function decodeXmlEntities(s: string): string {
     .replaceAll('&gt;', '>')
     .replaceAll('&quot;', '"')
     .replaceAll('&apos;', "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number.parseInt(dec, 10)));
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) =>
+      String.fromCodePoint(Number.parseInt(hex, 16))
+    )
+    .replace(/&#(\d+);/g, (_, dec) =>
+      String.fromCodePoint(Number.parseInt(dec, 10))
+    );
 }
 
 /**
@@ -78,7 +82,9 @@ function decodeXmlEntities(s: string): string {
  *   mergeI18nDicts(enDict, esDict, esMxDict)
  *   // → es_MX keys win, es fills missing, en fills the rest
  */
-export function mergeI18nDicts(...dicts: Record<string, string>[]): Record<string, string> {
+export function mergeI18nDicts(
+  ...dicts: Record<string, string>[]
+): Record<string, string> {
   return Object.assign({}, ...dicts);
 }
 

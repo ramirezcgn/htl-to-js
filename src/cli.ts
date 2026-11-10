@@ -41,7 +41,9 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
-const patternArg = args.find((a) => !a.startsWith('-') && !i18nPaths.includes(a));
+const patternArg = args.find(
+  (a) => !a.startsWith('-') && !i18nPaths.includes(a)
+);
 
 if (!patternArg) {
   console.error('Error: no glob pattern provided.');
@@ -51,11 +53,18 @@ if (!patternArg) {
 let i18nDict: Record<string, string> | undefined;
 if (i18nPaths.length) {
   try {
-    const allDicts = i18nPaths.map((p) => parseI18nXml(fs.readFileSync(p, 'utf8')));
+    const allDicts = i18nPaths.map((p) =>
+      parseI18nXml(fs.readFileSync(p, 'utf8'))
+    );
     // Primary (first) wins; merge fallbacks in ascending priority order so primary overrides all.
-    i18nDict = allDicts.length > 1 ? mergeI18nDicts(...allDicts.slice(1).reverse(), allDicts[0]) : allDicts[0];
+    i18nDict =
+      allDicts.length > 1
+        ? mergeI18nDicts(...allDicts.slice(1).reverse(), allDicts[0])
+        : allDicts[0];
     const totalKeys = Object.keys(i18nDict).length;
-    const paths = i18nPaths.map((p) => path.relative(process.cwd(), p)).join(', ');
+    const paths = i18nPaths
+      .map((p) => path.relative(process.cwd(), p))
+      .join(', ');
     console.log(`i18n: loaded ${totalKeys} keys from [${paths}]`);
   } catch (err: any) {
     console.error(`Error loading i18n file: ${err.message}`);
@@ -101,48 +110,66 @@ async function main(): Promise<void> {
     const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
     const DEBOUNCE_MS = 80;
 
-    function scheduleProcess(fullPath: string, relPath: string, isNew: boolean): void {
+    function scheduleProcess(
+      fullPath: string,
+      relPath: string,
+      isNew: boolean
+    ): void {
       const existing = debounceTimers.get(fullPath);
       if (existing) clearTimeout(existing);
       debounceTimers.set(
         fullPath,
         setTimeout(() => {
           debounceTimers.delete(fullPath);
-          console.log(isNew ? `+  ${relPath} (new file)` : `↻  ${relPath} changed`);
+          console.log(
+            isNew ? `+  ${relPath} (new file)` : `↻  ${relPath} changed`
+          );
           processFile(fullPath);
-        }, DEBOUNCE_MS),
+        }, DEBOUNCE_MS)
       );
     }
 
     let usedRecursiveWatch = false;
 
     try {
-      const watcher = fs.watch(baseDir, { recursive: true }, (event, filename) => {
-        if (!filename?.endsWith('.html')) return;
-        const fullPath = path.join(baseDir, filename);
-        const relPath = path.relative(process.cwd(), fullPath);
+      const watcher = fs.watch(
+        baseDir,
+        { recursive: true },
+        (event, filename) => {
+          if (!filename?.endsWith('.html')) return;
+          const fullPath = path.join(baseDir, filename);
+          const relPath = path.relative(process.cwd(), fullPath);
 
-        if (!fs.existsSync(fullPath)) return; // deletion — ignore
+          if (!fs.existsSync(fullPath)) return; // deletion — ignore
 
-        const matchesPattern = minimatch(
-          fullPath.replaceAll('\\', '/'),
-          path.isAbsolute(normalizedPattern)
-            ? normalizedPattern
-            : path.resolve(normalizedPattern).replaceAll('\\', '/'),
-          { dot: true }
-        ) || minimatch(relPath.replaceAll('\\', '/'), normalizedPattern, { dot: true });
+          const matchesPattern =
+            minimatch(
+              fullPath.replaceAll('\\', '/'),
+              path.isAbsolute(normalizedPattern)
+                ? normalizedPattern
+                : path.resolve(normalizedPattern).replaceAll('\\', '/'),
+              { dot: true }
+            ) ||
+            minimatch(relPath.replaceAll('\\', '/'), normalizedPattern, {
+              dot: true,
+            });
 
-        if (!matchesPattern) return;
+          if (!matchesPattern) return;
 
-        const isNew = !knownFiles.has(fullPath);
-        if (isNew) knownFiles.add(fullPath);
-        scheduleProcess(fullPath, relPath, isNew);
-      });
+          const isNew = !knownFiles.has(fullPath);
+          if (isNew) knownFiles.add(fullPath);
+          scheduleProcess(fullPath, relPath, isNew);
+        }
+      );
 
-      watcher.on('error', (err) => console.error(`Watch error: ${err.message}`));
+      watcher.on('error', (err) =>
+        console.error(`Watch error: ${err.message}`)
+      );
       usedRecursiveWatch = true;
       const displayBase = path.relative(process.cwd(), baseDir) || '.';
-      console.log(`\nWatching ${displayBase}/ for changes (including new files)…\n`);
+      console.log(
+        `\nWatching ${displayBase}/ for changes (including new files)…\n`
+      );
     } catch {
       // recursive watch not supported — fall back to per-file watching.
     }

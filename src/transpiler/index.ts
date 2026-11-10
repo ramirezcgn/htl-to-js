@@ -95,9 +95,7 @@ type LegacyModelTransformFn = (varName: string) => string;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DirectModelTransformFn = (bindings: any) => any;
 type ModelTransformValue =
-  | string
-  | LegacyModelTransformFn
-  | DirectModelTransformFn;
+  string | LegacyModelTransformFn | DirectModelTransformFn;
 
 /**
  * Transpiles an HTL source string into a JavaScript module that exports

@@ -22,7 +22,9 @@ import fs from 'node:fs';
 function htlLoader(this: any, source: string): void {
   this.cacheable(true);
 
-  const { i18nPath, i18nFallbackPaths, ...transpileOptions } = this.getOptions ? this.getOptions() : {} as any;
+  const { i18nPath, i18nFallbackPaths, ...transpileOptions } = this.getOptions
+    ? this.getOptions()
+    : ({} as any);
 
   let i18nDict: Record<string, string> | undefined;
   if (i18nPath) {
@@ -31,7 +33,11 @@ function htlLoader(this: any, source: string): void {
       const xmlContent = fs.readFileSync(i18nPath, 'utf8');
       i18nDict = parseI18nXml(xmlContent);
     } catch (err: any) {
-      this.emitWarning(new Error(`[htl-to-js] Could not load i18n file ${i18nPath}: ${err.message}`));
+      this.emitWarning(
+        new Error(
+          `[htl-to-js] Could not load i18n file ${i18nPath}: ${err.message}`
+        )
+      );
     }
   }
 
@@ -44,7 +50,11 @@ function htlLoader(this: any, source: string): void {
         const xmlContent = fs.readFileSync(fbPath, 'utf8');
         i18nFallbackDicts.push(parseI18nXml(xmlContent));
       } catch (err: any) {
-        this.emitWarning(new Error(`[htl-to-js] Could not load i18n fallback file ${fbPath}: ${err.message}`));
+        this.emitWarning(
+          new Error(
+            `[htl-to-js] Could not load i18n fallback file ${fbPath}: ${err.message}`
+          )
+        );
       }
     }
     if (!i18nFallbackDicts.length) i18nFallbackDicts = undefined;
@@ -65,7 +75,7 @@ function htlLoader(this: any, source: string): void {
     const escapedMsg = JSON.stringify(message);
     this.callback(
       null,
-      `throw new Error(${escapedMsg});\nmodule.exports = new Proxy({}, { get(_,p) { throw new Error(${escapedMsg}); } });`,
+      `throw new Error(${escapedMsg});\nmodule.exports = new Proxy({}, { get(_,p) { throw new Error(${escapedMsg}); } });`
     );
     return;
   }

@@ -1016,6 +1016,55 @@ options: {
 
 At runtime, the `_resourceWrappers` parameter can override or extend the static config.
 
+### `htmlContext` and `runtimeHelpers`
+
+Optional callback that decides, per expression, whether a raw HTML value (`context='html'` or `'unsafe'`, in text nodes and `data-sly-text`) goes through a runtime helper. Use it to mimic AEM's rich-text handling, rewrite links, sanitize HTML, and so on. Attribute values and escaped expressions are never affected.
+
+```js
+transpile(source, {
+  filename,
+  htmlContext: ({ expr, context, site, filename }) => /rte/i.test(expr),
+});
+```
+
+The callback receives `{ expr, context, site, filename }`: `expr` is the converted JS expression (e.g. `model?.richText`), `context` is `'html'` or `'unsafe'`, `site` is `'text'` (text node) or `'data-sly-text'`. What it returns picks the helper:
+
+| Return value              | Result                                                                    |
+| ------------------------- | ------------------------------------------------------------------------- |
+| falsy                     | expression left untouched                                                 |
+| `true`                    | built-in `_htlRte`                                                        |
+| a string, e.g. `'_links'` | the helper registered under that name in `runtimeHelpers`                 |
+| a function                | your function, emitted as a helper (identical functions share one helper) |
+
+Generated: `${_htlRte(model?.richText) ?? ''}`.
+
+**Built-in `_htlRte(v)`** returns `null`/`''` unchanged, keeps values that already start with a block tag (`p`, `ul`, `ol`, `h1`-`h6`, `div`, `table`, `blockquote`) and wraps anything else in `<p>...</p>`.
+
+**Your own helpers.** Pass them as functions or as function-expression source strings in `runtimeHelpers`; they are emitted next to the built-in helpers:
+
+```js
+transpile(source, {
+  htmlContext: ({ context }) => (context === 'unsafe' ? '_clean' : '_links'),
+  runtimeHelpers: {
+    _links: (html) =>
+      String(html ?? '').replace(/href="\/content\//g, 'href="/'),
+    _clean:
+      '(html) => String(html ?? "").replace(/<script[\\s\\S]*?<\\/script>/gi, "")',
+  },
+});
+
+// or return the function straight from the hook
+transpile(source, { htmlContext: () => (v) => `<section>${v}</section>` });
+```
+
+Rules:
+
+- A helper is serialized into the generated module, so it must be **self-contained**: no variables from the surrounding scope, no imports. Use a string if the source must not depend on how your bundler transforms functions.
+- Each helper must be a function expression (arrow or `function`). Method shorthand (`{ foo(v) {} }`) is rejected, and so is a name the hook returns that is not in `runtimeHelpers`; both throw at transpile time with the helper name.
+- `runtimeHelpers` keys must be valid identifiers. A key named `_htlRte` replaces the built-in.
+- Applies inside `data-sly-repeat`, named templates and `fileOverrides` `htl` content.
+- Also accepted by the webpack loader and the Vite plugin; functions need a JS config, not JSON.
+
 ### `format`
 
 Controls the module format of the generated code. Defaults to `'cjs'`.

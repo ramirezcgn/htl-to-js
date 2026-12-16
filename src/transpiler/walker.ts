@@ -10,6 +10,7 @@ import {
   extractContext,
   extractDynamicContext,
 } from './expr';
+import type { WrapRaw } from './expr';
 
 const URI_ATTRS = new Set([
   'action',
@@ -149,6 +150,7 @@ export interface WalkerContext {
   format: 'cjs' | 'esm';
   esmFileImports: Map<string, string>;
   esmDynModules: { varName: string | null; entries: string[] };
+  wrapRaw?: WrapRaw;
 }
 
 export function createContext(
@@ -160,7 +162,8 @@ export function createContext(
   esmDynModules: { varName: string | null; entries: string[] } = {
     varName: null,
     entries: [],
-  }
+  },
+  wrapRaw?: WrapRaw
 ): WalkerContext {
   return {
     uses: {},
@@ -179,6 +182,7 @@ export function createContext(
     format,
     esmFileImports,
     esmDynModules,
+    wrapRaw,
   };
 }
 
@@ -219,7 +223,7 @@ function walkNode(node: any, ctx: WalkerContext): string {
       for (const { expr } of extractExprs(node.data)) {
         addRootRefs(expr, ctx.refs);
       }
-      return convertTextContent(node.data);
+      return convertTextContent(node.data, ctx.wrapRaw);
     case 'comment':
       if (node.data?.trimStart().startsWith('/*')) return '';
       return `<!--${node.data}-->`;
@@ -335,6 +339,7 @@ function processElement(node: any, ctx: WalkerContext): string {
         format: ctx.format,
         esmFileImports: ctx.esmFileImports,
         esmDynModules: ctx.esmDynModules,
+        wrapRaw: ctx.wrapRaw,
       }
     : ctx;
 
@@ -543,7 +548,14 @@ function buildInnerContent(
   }
   if (dir.text) {
     const isRaw = dir.textContext === 'html' || dir.textContext === 'unsafe';
-    if (isRaw) return `\${${dir.text} ?? ''}`;
+    if (isRaw) {
+      const text =
+        ctx.wrapRaw?.(dir.text, {
+          context: dir.textContext as string,
+          site: 'data-sly-text',
+        }) ?? dir.text;
+      return `\${${text} ?? ''}`;
+    }
     if (dir.textDynamicContext)
       return `\${_htlCtx(${dir.text}, ${dir.textDynamicContext})}`;
     return `\${_htlText(${dir.text})}`;

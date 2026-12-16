@@ -4,6 +4,9 @@ import type { WalkerContext } from './walker';
 import type { SetDecl } from './directives';
 import { parseDirectives } from './directives';
 import { extractExprs } from './expr';
+import type { WrapRaw } from './expr';
+import { createHtmlContext } from './htmlContext';
+import type { HtmlContextHook, RuntimeHelper } from './htmlContext';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -57,6 +60,10 @@ const SLOT_KEYS_RE =
 const RESOURCE_SLOT_KEYS_RE = /_wrapResource\('([^']+)',\s*_includes,/g;
 
 interface TranspileOptions {
+  /** Opts raw-HTML expressions into a runtime wrapper; see the README. */
+  htmlContext?: HtmlContextHook;
+  /** Self-contained function expressions (or functions) emitted next to the built-in helpers. */
+  runtimeHelpers?: Record<string, RuntimeHelper>;
   filename?: string;
   omitAttrs?: RegExp[];
   i18nDict?: Record<string, string>;
@@ -108,6 +115,8 @@ type ModelTransformValue =
 export function transpile(
   htlSource: string,
   {
+    htmlContext,
+    runtimeHelpers,
     filename = 'component',
     omitAttrs = DEFAULT_OMIT_ATTRS,
     i18nDict,
@@ -122,6 +131,8 @@ export function transpile(
     usePathCaching = false,
   }: TranspileOptions = {}
 ): string {
+  const htmlCtx = createHtmlContext(htmlContext, runtimeHelpers, filename);
+  const { wrapRaw } = htmlCtx;
   const expandedSource = htlSource.replaceAll(EXPAND_SLY_RE, '<sly$1></sly>');
   const { normalized: normalizedSource, restoreMap } =
     normalizeSetVarCasing(expandedSource);
@@ -142,7 +153,8 @@ export function transpile(
         omitAttrs,
         sourceDir,
         modelTransforms,
-        serializedFileOverrides
+        serializedFileOverrides,
+        wrapRaw
       );
     } else if (val.expression) {
       serializedFileOverrides[key] = val.expression;
@@ -164,6 +176,7 @@ export function transpile(
       i18nDefault,
       format,
       usePathCaching,
+      wrapRaw,
     });
   } else {
     body = transpileSingleTemplate(document, filename, omitAttrs, sourceDir, {
@@ -173,11 +186,13 @@ export function transpile(
       i18nDefault,
       format,
       usePathCaching,
+      wrapRaw,
     });
   }
 
   const banner = `// AUTO-GENERATED from ${path.basename(filename)} — DO NOT EDIT\n\n`;
   const helpers = [
+    ...htmlCtx.lines(),
     `const _htlAttr = (v) => v == null ? '' : (Array.isArray(v) ? JSON.stringify(v).replace(/"/g, '&quot;') : typeof v === 'object' ? JSON.stringify(v).replace(/"/g, '&quot;') : String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));`,
     `const _htlText = (v) => { if (v == null) return ''; const s = Array.isArray(v) ? v.map(x => x == null ? '' : typeof x === 'object' ? JSON.stringify(x) : String(x)).join(',') : typeof v === 'object' ? JSON.stringify(v) : String(v); return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };`,
     `const _htlCtx = (v, ctx) => { if (ctx === 'html' || ctx === 'unsafe') return String(v ?? ''); if (ctx === 'number') { const n = Number(v); return (!v && v !== 0) || isNaN(n) ? '' : String(n); } if (ctx === 'uri') { try { return encodeURI(String(v ?? '')).replace(/"/g, '&quot;'); } catch { return ''; } } return _htlText(v); };`,
@@ -297,7 +312,8 @@ function transpileInlineHtl(
   omitAttrs: RegExp[],
   sourceDir: string,
   modelTransforms: Record<string, Record<string, ModelTransformValue>>,
-  fileOverrides: Record<string, string>
+  fileOverrides: Record<string, string>,
+  wrapRaw?: WrapRaw
 ): string {
   const expandedSource = htlSource.replaceAll(EXPAND_SLY_RE, '<sly$1></sly>');
   const { normalized, restoreMap } = normalizeSetVarCasing(expandedSource);
@@ -315,6 +331,7 @@ function transpileInlineHtl(
     modelTransforms,
     fileOverrides,
     includeDynamicUsePathDecl: false,
+    wrapRaw,
   });
 
   const declarations = restoreVarCasing(
@@ -378,6 +395,7 @@ interface InternalTranspileOpts {
   format?: 'cjs' | 'esm';
   includeDynamicUsePathDecl?: boolean;
   usePathCaching?: boolean;
+  wrapRaw?: WrapRaw;
 }
 
 function transpileNamedTemplates(
@@ -391,6 +409,7 @@ function transpileNamedTemplates(
     format = 'cjs',
     includeDynamicUsePathDecl = true,
     usePathCaching = false,
+    wrapRaw,
   }: InternalTranspileOpts = {}
 ): string {
   const implicits = i18nDefault
@@ -413,7 +432,8 @@ function transpileNamedTemplates(
       fileOverrides,
       format,
       esmFileImports,
-      esmDynModules
+      esmDynModules,
+      wrapRaw
     );
     Object.assign(ctx.localTemplates, localTemplates);
     for (const n of Object.keys(localTemplates)) ctx.definedVars.add(n);
@@ -543,12 +563,21 @@ function transpileSingleTemplate(
     format = 'cjs',
     includeDynamicUsePathDecl = true,
     usePathCaching = false,
+    wrapRaw,
   }: InternalTranspileOpts = {}
 ): string {
   const implicits = i18nDefault
     ? { ...AEM_IMPLICITS, _i18n: i18nDefault }
     : AEM_IMPLICITS;
-  const ctx = createContext(omitAttrs, sourceDir, fileOverrides, format);
+  const ctx = createContext(
+    omitAttrs,
+    sourceDir,
+    fileOverrides,
+    format,
+    undefined,
+    undefined,
+    wrapRaw
+  );
   let body = walkNodes(document.children, ctx);
   const fnName = toPascalFnName('create', deriveBaseName(filename));
 

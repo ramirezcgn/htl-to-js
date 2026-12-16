@@ -309,11 +309,17 @@ export function convertAttrValue(value: string): string {
   return parts.join('');
 }
 
+/** Wraps a converted raw-HTML expression (see the `htmlContext` option). */
+export type WrapRaw = (
+  converted: string,
+  info: { context: string; site: 'text' | 'data-sly-text' }
+) => string;
+
 /**
  * Converts HTL expressions in text node content, escaping everything else
  * for safe embedding in a JS template literal.
  */
-export function convertTextContent(text: string): string {
+export function convertTextContent(text: string, wrapRaw?: WrapRaw): string {
   const parts: string[] = [];
   let last = 0;
   for (const { index, expr, end } of extractExprs(text)) {
@@ -322,7 +328,8 @@ export function convertTextContent(text: string): string {
     const converted = convertExpr(expr);
     if (ctx === 'html' || ctx === 'unsafe') {
       const safe = /\|\||&&/.test(converted) ? `(${converted})` : converted;
-      parts.push(`\${${safe} ?? ''}`);
+      const wrapped = wrapRaw?.(safe, { context: ctx, site: 'text' }) ?? safe;
+      parts.push(`\${${wrapped} ?? ''}`);
     } else if (ctx === 'number') {
       parts.push(`\${_htlNum(${converted}) ?? ''}`);
     } else {

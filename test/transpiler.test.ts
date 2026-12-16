@@ -6758,3 +6758,182 @@ describe('transpile — usePathCaching', () => {
     expect(out2).not.toContain('cached.html');
   });
 });
+
+describe('transpile — htmlContext option', () => {
+  const textSrc = `<div>\${model.rte @ context='html'}</div>`;
+  const slySrc = `<div data-sly-text="\${model.rte @ context='html'}"></div>`;
+  const run = (code: string, data: Record<string, unknown>): string => {
+    const m: any = { exports: {} };
+    new Function('module', 'exports', 'require', code)(m, m.exports, require);
+    return String(Object.values<(d: unknown) => unknown>(m.exports)[0](data));
+  };
+
+  it('emits the built-in _htlRte helper', () => {
+    expect(transpile(textSrc)).toContain('const _htlRte =');
+  });
+
+  it('does not wrap raw expressions without the option', () => {
+    expect(transpile(textSrc)).not.toContain('_htlRte(model');
+    expect(transpile(slySrc)).not.toContain('_htlRte(model');
+  });
+
+  it('true selects the built-in _htlRte in text and data-sly-text', () => {
+    expect(transpile(textSrc, { htmlContext: () => true })).toContain(
+      "${_htlRte(model?.rte) ?? ''}"
+    );
+    expect(transpile(slySrc, { htmlContext: () => true })).toContain(
+      "_htlRte(model?.rte) ?? ''"
+    );
+  });
+
+  it('wraps inside data-sly-repeat', () => {
+    const src = `<li data-sly-repeat="\${model.items}">\${item.rte @ context='html'}</li>`;
+    expect(transpile(src, { htmlContext: () => true })).toContain(
+      '_htlRte(item?.rte)'
+    );
+  });
+
+  it('wraps inside named templates and fileOverrides htl', () => {
+    const tpl = `<template data-sly-template.t="\${@ model}">\${model.rte @ context='html'}</template>`;
+    expect(transpile(tpl, { htmlContext: () => true })).toContain(
+      '_htlRte(model?.rte)'
+    );
+    const out = transpile(
+      '<sly data-sly-use.t="t.html" data-sly-call="${t.t @ model=m}"></sly>',
+      {
+        htmlContext: () => true,
+        fileOverrides: { 't.html': { htl: tpl } },
+      }
+    );
+    expect(out).toContain('_htlRte(model?.rte)');
+  });
+
+  it('leaves the expression alone when the hook returns falsy', () => {
+    expect(transpile(textSrc, { htmlContext: () => false })).not.toContain(
+      '_htlRte(model'
+    );
+  });
+
+  it('does not wrap escaped (default) text expressions', () => {
+    expect(
+      transpile('<p>${model.title}</p>', { htmlContext: () => true })
+    ).not.toContain('_htlRte(model');
+  });
+
+  it('passes expr, context, site and filename to the hook', () => {
+    const hook = jest.fn(() => true);
+    transpile(textSrc, { htmlContext: hook, filename: '/a/b/comp.html' });
+    transpile(slySrc, { htmlContext: hook, filename: '/a/b/comp.html' });
+    expect(hook).toHaveBeenNthCalledWith(1, {
+      expr: 'model?.rte',
+      context: 'html',
+      site: 'text',
+      filename: '/a/b/comp.html',
+    });
+    expect(hook).toHaveBeenNthCalledWith(2, {
+      expr: 'model?.rte',
+      context: 'html',
+      site: 'data-sly-text',
+      filename: '/a/b/comp.html',
+    });
+  });
+
+  it('does not leak the hook into a later transpile without the option', () => {
+    transpile(textSrc, { htmlContext: () => true });
+    expect(transpile(textSrc)).not.toContain('_htlRte(model');
+  });
+
+  it('_htlRte wraps plain text in <p> and keeps block HTML as is', () => {
+    const out = transpile(textSrc, { htmlContext: () => true });
+    const rte = new Function(
+      `${/const _htlRte = .*;/.exec(out)![0]}; return _htlRte;`
+    )() as (v: unknown) => unknown;
+    expect(rte('hello')).toBe('<p>hello</p>');
+    expect(rte('<p>hi</p>')).toBe('<p>hi</p>');
+    expect(rte('  <ul><li>x</li></ul>')).toBe('  <ul><li>x</li></ul>');
+    expect(rte('')).toBe('');
+    expect(rte(null)).toBeNull();
+  });
+
+  describe('custom helpers', () => {
+    it('a returned name uses the matching runtimeHelpers entry (string source)', () => {
+      const out = transpile(textSrc, {
+        htmlContext: () => '_shout',
+        runtimeHelpers: { _shout: '(v) => String(v).toUpperCase()' },
+      });
+      expect(out).toContain("${_shout(model?.rte) ?? ''}");
+      expect(run(out, { model: { rte: 'hi' } }) ?? '').toContain('HI');
+    });
+
+    it('runtimeHelpers accepts real functions', () => {
+      const out = transpile(textSrc, {
+        htmlContext: () => '_bang',
+        runtimeHelpers: { _bang: (v: unknown) => `${v}!` },
+      });
+      expect(run(out, { model: { rte: 'hi' } })).toContain('hi!');
+    });
+
+    it('a function returned by the hook becomes a generated helper, deduplicated', () => {
+      const fn = (v: unknown) => `[${v}]`;
+      const out = transpile(
+        `<p>\${a @ context='html'}</p><p>\${b @ context='html'}</p>`,
+        { htmlContext: () => fn }
+      );
+      expect(out).toContain('_htlHtml0(a)');
+      expect(out).toContain('_htlHtml0(b)');
+      expect(out).not.toContain('_htlHtml1');
+      expect(run(out, { a: 'x', b: 'y' })).toBe('<p>[x]</p><p>[y]</p>');
+    });
+
+    it('the hook can choose per expression and context', () => {
+      const out = transpile(
+        `<p>\${a @ context='html'}</p><p>\${b @ context='unsafe'}</p>`,
+        {
+          htmlContext: ({ context }) => (context === 'unsafe' ? '_u' : null),
+          runtimeHelpers: { _u: '(v) => "U" + v' },
+        }
+      );
+      expect(run(out, { a: 'x', b: 'y' })).toBe('<p>x</p><p>Uy</p>');
+    });
+
+    it('runtimeHelpers can override the built-in _htlRte', () => {
+      const out = transpile(textSrc, {
+        htmlContext: () => true,
+        runtimeHelpers: { _htlRte: '(v) => "custom"' },
+      });
+      expect(out.match(/const _htlRte =/g)).toHaveLength(1);
+      expect(run(out, { model: { rte: 'x' } })).toContain('custom');
+    });
+
+    it('rejects an unknown helper name', () => {
+      expect(() => transpile(textSrc, { htmlContext: () => '_nope' })).toThrow(
+        /no such entry/
+      );
+    });
+
+    it('rejects a runtimeHelpers key that is not an identifier', () => {
+      expect(() =>
+        transpile(textSrc, { runtimeHelpers: { 'a-b': '(v) => v' } })
+      ).toThrow(/not a valid identifier/);
+    });
+
+    it('rejects a helper that is not a self-contained function expression', () => {
+      expect(() =>
+        transpile(textSrc, { runtimeHelpers: { _x: 'foo(v) { return v; }' } })
+      ).toThrow(/runtimeHelpers\._x must be a self-contained function/);
+      expect(() =>
+        transpile(textSrc, { runtimeHelpers: { _x: '42' } })
+      ).toThrow(/not a function/);
+      expect(() =>
+        transpile(textSrc, {
+          htmlContext: () =>
+            ({
+              foo(v: unknown) {
+                return v;
+              },
+            }).foo,
+        })
+      ).toThrow(/self-contained/);
+    });
+  });
+});

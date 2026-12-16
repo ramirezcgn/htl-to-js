@@ -1,4 +1,5 @@
 import { transpile } from './transpiler/index';
+import type { HtmlContextHook, RuntimeHelper } from './transpiler/htmlContext';
 import { parseI18nXml } from './parseI18nXml';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +28,8 @@ export interface HtlVitePluginOptions {
   >;
   modelTransforms?: Record<string, Record<string, any>>;
   usePathCaching?: boolean;
+  htmlContext?: HtmlContextHook;
+  runtimeHelpers?: Record<string, RuntimeHelper>;
 }
 
 const HTML_TEST = /\.html$/;
